@@ -1,0 +1,40 @@
+services:
+  mongo:
+    image: mongo:7.0
+    container_name: mongo-rs0
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: example
+    command: ["--replSet", "rs0", "--bind_ip_all", "--auth"]
+    volumes:
+      - mongo_data:/data/db
+
+  mongo-setup:
+    image: mongo:7.0
+    depends_on:
+      - mongo
+    entrypoint:
+      - bash
+      - -lc
+      - |
+        echo "Aguardando Mongo aceitar conexões..."
+        for i in {1..60}; do
+          mongosh --quiet -u root -p example --authenticationDatabase admin --host mongo:27017 --eval "db.adminCommand('ping').ok" && break
+          sleep 2
+        done
+        echo "Inicializando ReplicaSet (rs0) se necessário..."
+        mongosh --quiet -u root -p example --authenticationDatabase admin --host mongo:27017 --eval "
+          const status = rs.status().ok;
+          if (!status) {
+            rs.initiate({_id:'rs0', members:[{_id:0, host:'mongo:27017'}]});
+          }
+          print('ReplicaSet OK');
+        "
+        echo "Finalizado setup."
+    restart: "no"
+
+volumes:
+  mongo_data:
